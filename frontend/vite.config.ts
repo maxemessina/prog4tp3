@@ -7,6 +7,9 @@ export default defineConfig({
     proxy: {
       "/productos": "http://localhost:3000",
       "/pedidos": "http://localhost:3000",
+      "/js": "http://localhost:3000",
+      "/graphql": "http://localhost:3000",
+      "/api": "http://localhost:3000",
     },
   },
   test: {

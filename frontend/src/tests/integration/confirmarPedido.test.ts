@@ -1,4 +1,3 @@
-
 import {
   afterAll,
   afterEach,
@@ -8,12 +7,16 @@ import {
   it,
   vi,
 } from "vitest";
-import { http, HttpResponse } from "msw";
+import { graphql, http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { crearPedido } from "../../api/api";
 import { confirmarPedido } from "../../pedidos/confirmarPedido";
 
-const servidor = setupServer();
+const servidor = setupServer(
+  http.get("/api/csrf-token", () =>
+    HttpResponse.json({ token: "token-prueba" }),
+  ),
+);
 
 beforeAll(() => {
   servidor.listen({ onUnhandledRequest: "error" });
@@ -28,24 +31,31 @@ afterAll(() => {
   servidor.close();
 });
 
-describe("confirmarPedido con API real simulada", () => {
-  it("envia el pedido y vacia el carrito cuando la API responde correctamente", async () => {
-    let cuerpoRecibido: unknown;
+describe("confirmarPedido con GraphQL simulado", () => {
+  it("envía el pedido y vacía el carrito cuando la API responde correctamente", async () => {
+    let variablesRecibidas: unknown;
 
     servidor.use(
-      http.post("/pedidos", async ({ request }) => {
-        cuerpoRecibido = await request.json();
+      graphql.mutation("CrearPedidoMenuTP3", ({ variables }) => {
+        variablesRecibidas = variables;
 
-        return HttpResponse.json(
-          {
-            id: 3,
-            mesaId: 4,
-            items: [{ productoId: 5, cantidad: 2 }],
-            estado: "pendiente",
-            total: 14720,
+        return HttpResponse.json({
+          data: {
+            crearPedido: {
+              id: "3",
+              mesa: { id: "4", numero: 4 },
+              estado: "PENDIENTE",
+              items: [
+                {
+                  producto: { id: "5" },
+                  cantidad: 2,
+                  subtotal: 14720,
+                },
+              ],
+              total: 14720,
+            },
           },
-          { status: 201 },
-        );
+        });
       }),
     );
 
@@ -59,9 +69,11 @@ describe("confirmarPedido con API real simulada", () => {
       vaciarCarrito,
     );
 
-    expect(cuerpoRecibido).toEqual({
-      mesaId: 4,
-      items,
+    expect(variablesRecibidas).toEqual({
+      input: {
+        mesaId: 4,
+        items: [{ productoId: "5", cantidad: 2 }],
+      },
     });
 
     expect(resultado.id).toBe(3);
@@ -71,14 +83,18 @@ describe("confirmarPedido con API real simulada", () => {
     expect(vaciarCarrito).toHaveBeenCalledTimes(1);
   });
 
-  it("conserva el carrito cuando la API devuelve un error", async () => {
+  it("conserva el carrito cuando GraphQL devuelve un error", async () => {
     servidor.use(
-      http.post("/pedidos", () => {
-        return HttpResponse.json(
-          { error: "No se pudo registrar el pedido" },
-          { status: 400 },
-        );
-      }),
+      graphql.mutation("CrearPedidoMenuTP3", () =>
+        HttpResponse.json({
+          errors: [
+            {
+              message: "Necesitás iniciar sesión.",
+              extensions: { code: "UNAUTHENTICATED" },
+            },
+          ],
+        }),
+      ),
     );
 
     const items = [{ productoId: 5, cantidad: 2 }];
@@ -91,7 +107,7 @@ describe("confirmarPedido con API real simulada", () => {
         crearPedido,
         vaciarCarrito,
       ),
-    ).rejects.toThrow("No se pudo registrar el pedido");
+    ).rejects.toThrow("Necesitás iniciar sesión.");
 
     expect(vaciarCarrito).not.toHaveBeenCalled();
   });

@@ -1,4 +1,5 @@
 
+import { useEffect, useState } from "react";
 import { leerMesaDesdeBusqueda } from "./dominio/mesa";
 import { useMenu } from "./menu/useMenu";
 import SelectorCafe from "./components/SelectorCafe";
@@ -6,19 +7,137 @@ import TarjetaPasteleria from "./components/TarjetaPasteleria";
 import { CarritoProvider, useCarrito } from "./context/carritoContext";
 import { Carrito } from "./components/carrito";
 import { ConfirmacionPedido } from "./components/ConfirmacionPedido";
-import { crearPedido, obtenerPedido } from "./api/api";
+import { Login } from "./components/Login";
+import {
+  cerrarSesion,
+  crearPedido,
+  iniciarSesion,
+  obtenerPedido,
+  obtenerUsuarioActual,
+  type Usuario,
+} from "./api/api";
 import type { Cafe, Pasteleria } from "./schemas/productoSchema";
 import type { PedidoItem } from "./schemas/pedidoSchema";
 
 export default function App() {
   return (
     <CarritoProvider>
-      <MenuConCarrito />
+      <Autenticacion />
     </CarritoProvider>
   );
 }
 
-function MenuConCarrito() {
+function Autenticacion() {
+  const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [intento, setIntento] = useState(0);
+
+  useEffect(() => {
+    let activo = true;
+
+    obtenerUsuarioActual()
+      .then((usuarioActual) => {
+        if (activo) {
+          setUsuario(usuarioActual);
+          setError(null);
+        }
+      })
+      .catch((errorDesconocido) => {
+        if (activo) {
+          setError(
+            errorDesconocido instanceof Error
+              ? errorDesconocido.message
+              : "No se pudo consultar la sesión.",
+          );
+        }
+      })
+      .finally(() => {
+        if (activo) {
+          setCargando(false);
+        }
+      });
+
+    return () => {
+      activo = false;
+    };
+  }, [intento]);
+
+  async function manejarLogin(nombre: string, contrasena: string) {
+    const usuarioAutenticado = await iniciarSesion(nombre, contrasena);
+    setUsuario(usuarioAutenticado);
+    setError(null);
+  }
+
+  async function manejarLogout() {
+    try {
+      const sesionCerrada = await cerrarSesion();
+
+      if (sesionCerrada) {
+        setUsuario(null);
+        setError(null);
+      } else {
+        setError("No se pudo cerrar la sesión.");
+      }
+    } catch (errorDesconocido) {
+      setError(
+        errorDesconocido instanceof Error
+          ? errorDesconocido.message
+          : "No se pudo cerrar la sesión.",
+      );
+    }
+  }
+
+  if (cargando) {
+    return <p role="status">Consultando sesión...</p>;
+  }
+
+  if (error && usuario === null) {
+    return (
+      <main className="container py-4">
+        <p role="alert">{error}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setCargando(true);
+            setIntento((actual) => actual + 1);
+          }}
+        >
+          Reintentar
+        </button>
+      </main>
+    );
+  }
+
+  if (!usuario) {
+    return <Login onLogin={manejarLogin} />;
+  }
+
+  const puedeCrearPedido = ["CLIENTE", "MOZO", "ADMIN"].includes(usuario.rol);
+
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <MenuConCarrito
+        usuario={usuario}
+        puedeCrearPedido={puedeCrearPedido}
+        onCerrarSesion={manejarLogout}
+      />
+    </>
+  );
+}
+
+type MenuConCarritoProps = {
+  usuario: Usuario;
+  puedeCrearPedido: boolean;
+  onCerrarSesion: () => void;
+};
+
+function MenuConCarrito({
+  usuario,
+  puedeCrearPedido,
+  onCerrarSesion,
+}: MenuConCarritoProps) {
   const mesa = leerMesaDesdeBusqueda(window.location.search);
   const { estado, reintentar } = useMenu();
 
@@ -55,6 +174,10 @@ function MenuConCarrito() {
       <header className="mb-4">
         <h1>Cafetería Origen</h1>
         <h2>{mesa ? `Mesa ${mesa}` : "Retiro en barra"}</h2>
+        <p>Sesión iniciada: {usuario.usuario}</p>
+        <button type="button" onClick={onCerrarSesion}>
+          Cerrar sesión
+        </button>
       </header>
 
       {estado.estado === "cargando" && (
@@ -104,13 +227,17 @@ function MenuConCarrito() {
       <section className="mt-4">
         <Carrito />
 
-        <ConfirmacionPedido
-          mesaId={mesa}
-          items={items}
-          crearPedido={crearPedido}
-          obtenerPedido={obtenerPedido}
-          vaciarCarrito={vaciarCarrito}
-        />
+        {puedeCrearPedido ? (
+          <ConfirmacionPedido
+            mesaId={mesa}
+            items={items}
+            crearPedido={crearPedido}
+            obtenerPedido={obtenerPedido}
+            vaciarCarrito={vaciarCarrito}
+          />
+        ) : (
+          <p>Tu rol no tiene permiso para confirmar pedidos.</p>
+        )}
       </section>
     </main>
   );
