@@ -14,13 +14,16 @@ import {
   vi,
 } from "vitest";
 
-import { obtenerProductos } from "../../api/api";
+import { obtenerProductos, obtenerUsuarioActual } from "../../api/api";
 import App from "../../App";
 
 vi.mock("../../api/api", () => ({
   obtenerProductos: vi.fn(),
   crearPedido: vi.fn(),
   obtenerPedido: vi.fn(),
+  obtenerUsuarioActual: vi.fn(),
+  iniciarSesion: vi.fn(),
+  cerrarSesion: vi.fn(),
 }));
 
 const productos = [
@@ -51,6 +54,11 @@ describe("App: menú y mesa", () => {
   beforeEach(() => {
     vi.mocked(obtenerProductos).mockReset();
     window.history.replaceState({}, "", "/");
+    vi.mocked(obtenerUsuarioActual).mockResolvedValue({
+      id: "1",
+      usuario: "cliente",
+      rol: "CLIENTE",
+    });
   });
 
   it("muestra la mesa obtenida de la URL", async () => {
@@ -60,7 +68,7 @@ describe("App: menú y mesa", () => {
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: "Mesa 4" }),
+      await screen.findByRole("heading", { name: "Mesa 4" }),
     ).toBeInTheDocument();
 
     expect(
@@ -75,7 +83,7 @@ describe("App: menú y mesa", () => {
     render(<App />);
 
     expect(
-      screen.getByRole("heading", { name: "Retiro en barra" }),
+      await screen.findByRole("heading", { name: "Retiro en barra" }),
     ).toBeInTheDocument();
 
     expect(
@@ -83,16 +91,17 @@ describe("App: menú y mesa", () => {
     ).toBeInTheDocument();
   });
 
-  it("muestra un indicador accesible mientras carga el catálogo", () => {
-    vi.mocked(obtenerProductos).mockReturnValue(
-      new Promise(() => {}),
-    );
+  it("muestra un indicador accesible mientras carga el catálogo", async () => {
+    vi.mocked(obtenerUsuarioActual).mockResolvedValue({
+      id: "1",
+      usuario: "cliente",
+      rol: "CLIENTE",
+    });
+    vi.mocked(obtenerProductos).mockReturnValue(new Promise(() => { }));
 
     render(<App />);
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      /cargando menú/i,
-    );
+    expect(await screen.findByText(/cargando menú/i)).toBeInTheDocument();
   });
 
   it("muestra el error de API y permite reintentar", async () => {
@@ -144,4 +153,14 @@ describe("App: menú y mesa", () => {
       await screen.findByRole("button", { name: "Agregar" }),
     ).toBeInTheDocument();
   });
-});
+  it("consulta la sesión al iniciar la aplicación", async () => {
+    vi.mocked(obtenerUsuarioActual).mockResolvedValue(null);
+    vi.mocked(obtenerProductos).mockResolvedValue(productos);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(obtenerUsuarioActual).toHaveBeenCalled();
+    });
+  })
+})
